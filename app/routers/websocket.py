@@ -1,3 +1,29 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from app.storage import get_task
+import asyncio
 
 router = APIRouter(tags=["websocket"])
+
+
+@router.websocket("/ws/task/{task_id}")
+async def websocket_task_status(websocket: WebSocket, task_id: str):
+    await websocket.accept()
+    try:
+        while True:
+            task = get_task(task_id)
+            if not task:
+                await websocket.send_json({"error": "Task not found"})
+                break
+
+            # Отправляем текущий статус клиенту
+            await websocket.send_json(task)
+
+            # Если задача завершилась (успешно или с ошибкой), выходим из цикла
+            if task["status"] in ("completed", "error"):
+                break
+
+            # Ждем 1 секунду перед следующим опросом хранилища
+            await asyncio.sleep(1)
+
+    except WebSocketDisconnect:
+        print(f"Client disconnected for task {task_id}")
